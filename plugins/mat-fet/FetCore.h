@@ -4,7 +4,7 @@
 
 struct FetCore
 {
-    enum { input, squeeze, attack, release, color, tone, mix, output, ratio };
+    enum { input, squeeze, attack, release, color, tone, mix, output, ratio, detect };
     static constexpr mat::Theme theme { 0xff5aa9ff, 0xff04142b, 0xffd6e9ff };
     static constexpr double tailSeconds = 0;
     static constexpr bool usesTempo = false;
@@ -18,12 +18,15 @@ struct FetCore
         { "tone",    "Tone",    mat::Unit::bipolar, -100, 100, 0,   "Izquierda más oscuro, derecha más brillante" },
         { "mix",     "Mix",     mat::Unit::percent, 0, 100, 100,    "Mezcla con la voz sin comprimir" },
         { "output",  "Output",  mat::Unit::db,      -12, 12, 0,     "Volumen de salida" },
-        { "ratio",   "Ratio",   mat::Unit::choice,  0, 1, 0,        "4:1 controla, 8:1 aplasta", "4:1|8:1" } };
+        { "ratio",   "Ratio",   mat::Unit::choice,  0, 4, 0,        "4:1 controla, 20:1 limita, All exagera y ensucia", "4:1|8:1|12:1|20:1|All" },
+        { "detect",  "Detector", mat::Unit::hz,     20, 400, 90,    "Ignora graves al medir, para que la proximidad no haga bombear" } };
     static constexpr mat::Preset presets[] = {
-        { "Verso grave",      { 0, 40, 5, 110, 35, -10, 100, 0, 0 } },
-        { "Coro F4–A4",       { 0, 50, 3, 80, 30, 10, 100, 0, 0 } },
-        { "Ad-libs al frente",{ 0, 65, 1, 60, 45, 15, 100, 0, 1 } },
-        { "Paralelo con mugre",{ 3, 85, 0.5f, 50, 80, 0, 40, 0, 1 } } };
+        { "Como la captura",  { 0, 50, 0.4f, 110, 30, 0, 100, 0, 0, 20 } },
+        { "Verso grave",      { 0, 40, 5, 110, 35, -10, 100, 0, 0, 110 } },
+        { "Coro F4–A4",       { 0, 50, 3, 80, 30, 10, 100, 0, 0, 90 } },
+        { "Ad-libs al frente",{ 0, 65, 1, 60, 45, 15, 100, 0, 1, 120 } },
+        { "Paralelo con mugre",{ 3, 85, 0.5f, 50, 80, 0, 40, 0, 1, 90 } },
+        { "All en paralelo",  { 0, 80, 1, 60, 60, 0, 35, 0, 4, 120 } } };
     static constexpr mat::Tick ticks[] = { { 0, "-48 dB" }, { 0.25f, "-36" }, { 0.5f, "-24" }, { 0.625f, "-18" }, { 0.75f, "-12" }, { 1, "0" } };
 
     float meters[mat::numMeters] { -90, 0, 0, 0 }; // nivel RMS de entrada, reduccion
@@ -33,17 +36,19 @@ struct FetCore
         sr = newSr;
         comp.prepare (sr);
         rms = 0; rmsC = mat::timeCoef (0.3, sr);
-        for (auto& c : ch) { c.side.set (90, sr); c.side.f.reset(); c.shape.prepare (sr); c.lo.set (300, sr); c.hi.set (3000, sr); c.lo.z = c.hi.z = 0; }
+        for (auto& c : ch) { c.side.f.reset(); c.shape.prepare (sr); c.lo.set (300, sr); c.hi.set (3000, sr); c.lo.z = c.hi.z = 0; }
     }
 
     void process (float* l, float* r, int n, const float* p, const mat::Transport&)
     {
-        const bool hard = p[ratio] > 0.5f;
-        const double rt = hard ? 8 : 4, thr = -0.42 * p[squeeze];
-        comp.set (thr, rt, hard ? 3 : 6, p[attack] * 0.001, p[release] * 0.001);
+        static constexpr double ratios[] = { 4, 8, 12, 20, 14 }, knees[] = { 6, 3, 2, 1, 0.5 };
+        const int mode = (int) p[ratio]; const bool all = mode == 4;
+        const double thr = -0.42 * p[squeeze] - (all ? 4 : 0);
+        for (auto& c : ch) c.side.set (p[detect], sr);
+        comp.set (thr, ratios[mode], knees[mode], p[attack] * 0.001, p[release] * 0.001);
         // Compensa el volumen para que Squeeze se juzgue por el sonido y no por nivel.
         const double makeup = mat::fromDb (0.7 * comp.curve (-10));
-        const double in = mat::fromDb (p[input]), out = mat::fromDb (p[output]), col = p[color] * 0.01, wet = p[mix] * 0.01;
+        const double in = mat::fromDb (p[input]), out = mat::fromDb (p[output]), col = std::min (1.0, p[color] * 0.01 + (all ? 0.3 : 0.0)), wet = p[mix] * 0.01;
         const double gl = mat::fromDb (-3.5 * p[tone] * 0.01), gh = mat::fromDb (3.5 * p[tone] * 0.01);
 
         for (int i = 0; i < n; ++i)
