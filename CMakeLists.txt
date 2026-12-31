@@ -17,5 +17,17 @@ FetchContent_MakeAvailable(JUCE)
 
 enable_testing()
 
+include(shared/MatPlugin.cmake)
+
 # Cada plugin de la coleccion vive en su propia carpeta.
-add_subdirectory(plugins/mat-zip)
+# -DMAT_ONLY=mat-fet compila solo ese; sin la opcion, compila todos.
+set(MAT_ONLY "" CACHE STRING "Carpeta del unico plugin a compilar")
+if(MAT_ONLY)
+    add_subdirectory(plugins/${MAT_ONLY})
+else()
+    file(GLOB plugin_files CONFIGURE_DEPENDS plugins/*/CMakeLists.txt)
+    foreach(file ${plugin_files})
+        get_filename_component(dir ${file} DIRECTORY)
+        add_subdirectory(${dir})
+    endforeach()
+endif()

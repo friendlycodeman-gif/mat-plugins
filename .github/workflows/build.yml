@@ -2,7 +2,7 @@ name: Compilar plugins (Windows x64)
 
 on:
   push:
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "**.html"]
   workflow_dispatch:
 
 permissions:
@@ -11,12 +11,22 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
+      # Una rama llamada como un plugin (mat-fet) compila solo ese. Las demas, todos.
       - name: Configurar
-        run: cmake -B build -A x64
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          only=""
+          if [ -f "plugins/$BRANCH/CMakeLists.txt" ]; then only="$BRANCH"; fi
+          echo "NAME=${only:-mat-todos}-windows-x64" >> "$GITHUB_ENV"
+          cmake -B build -A x64 "-DMAT_ONLY=$only"
 
       - name: Compilar
         run: cmake --build build --config Release --parallel
@@ -24,18 +34,24 @@ jobs:
       - name: Probar el procesamiento de audio
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Validar el VST3 con pluginval
-        shell: pwsh
+      - name: Reunir los VST3
         run: |
-          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
-          Expand-Archive pluginval.zip -DestinationPath pluginval
-          $plugin = Resolve-Path "build/plugins/mat-zip/MatZip_artefacts/Release/VST3/mat.zip.vst3"
-          $p = Start-Process pluginval/pluginval.exe -ArgumentList "--strictness-level 5 --validate-in-process --validate `"$plugin`"" -Wait -PassThru -NoNewWindow
-          exit $p.ExitCode
+          mkdir salida
+          cp -r build/plugins/*/*_artefacts/Release/VST3/*.vst3 salida/
+          ls salida
 
-      - name: Guardar el plugin para descargar
+      - name: Validar con pluginval
+        run: |
+          curl -sSfL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
+          unzip -q pluginval.zip -d pluginval
+          for plugin in salida/*.vst3; do
+            echo "== $plugin"
+            ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --validate "$(cygpath -w "$PWD/$plugin")"
+          done
+
+      - name: Guardar para descargar
         uses: actions/upload-artifact@v4
         with:
-          name: mat-zip-windows-x64
-          path: build/plugins/mat-zip/MatZip_artefacts/Release/VST3
+          name: ${{ env.NAME }}
+          path: salida
           if-no-files-found: error

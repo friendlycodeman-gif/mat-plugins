@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TITULO</title>
+<meta name="claude:search" content="Maqueta interactiva de los plugins de voz TITULO. Se elige un plugin, se mueven sus perillas y presets, y se escucha el resultado sobre una voz sintética o un audio propio, comparando con el original. Cada plugin tiene un color intenso y una pantalla de barras. Simulador de VST, compresor, reverb, delay, vocoder.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap">
+<style>
+:root{--c:#5aa9ff;--n:#04142b;--p:#d6e9ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--c);color:var(--n);color-scheme:light;font:500 16px/1.5 Archivo,Arial,sans-serif;overflow-x:clip}
+.in{max-width:900px;margin:auto;padding-inline:16px}
+button,.file,select,.num{font:700 16px Archivo,Arial,sans-serif;min-height:46px;padding:0 14px;border:2px solid var(--n);background:none;color:var(--n);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:0}
+[aria-pressed=true],[aria-checked=true]{background:var(--n)!important;color:var(--p)}
+:focus-visible,.file:focus-within{outline:3px solid var(--n);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#tabs{background:var(--n);overflow-x:auto;scrollbar-width:none}#tabs div{display:flex;gap:4px;padding-block:8px}
+#tabs button{flex:none;border:0;color:var(--p);min-height:44px}#tabs [aria-pressed=true]{background:var(--c)!important;color:var(--n)}
+#tabs :focus-visible{outline-color:var(--p)}
+header .in{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:12px}
+h1{font-size:clamp(30px,8vw,40px);line-height:1.05;font-weight:800;margin:0;white-space:nowrap}select{max-width:190px;flex:0 1 190px}select option{background:var(--p)}
+.seg{display:flex;margin-bottom:12px}.seg button{flex:1;padding:0 4px;margin-left:-2px;font-size:15px}.seg button:first-child{margin:0}
+#scr{background:var(--n)}canvas{display:block;width:100%;height:clamp(190px,30vw,260px)}
+</style>
+<nav id="tabs" aria-label="Plugins"><div class="in"></div></nav>
+<header><div class="in"><h1 id="name">mat</h1><select id="preset" aria-label="Presets"></select></div></header>
+<div class="in" id="segs"></div>
+<div id="scr"><div class="in"><canvas id="cv" role="img" aria-label="Pantalla del plugin"></canvas></div></div>
+<style>
+#knobs{display:grid;gap:12px 4px;padding-block:18px 16px;text-align:center}
+.k{touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none}
+.k b{display:block;font-size:clamp(13px,3.6vw,18px);white-space:nowrap}.k svg{display:block;width:min(100%,108px);margin:4px auto}
+.k span{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+#tip{min-height:3em;margin:0;padding-bottom:12px}
+</style>
+<div class="in"><div id="knobs"></div><p id="tip"></p></div>
+<style>
+#bar{background:var(--p)}#bar .in{padding-block:18px 32px}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row>*{flex:1 1 130px}
+#play{background:var(--n);color:var(--p)}#bar p{margin:12px 0 0;max-width:66ch}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.num{gap:8px;cursor:default}.num input{width:64px;font:inherit;color:inherit;background:none;border:0;border-bottom:2px solid;text-align:center}.num[hidden]{display:none}
+</style>
+<section id="bar"><div class="in">
+<div class="row"><button id="play">Reproducir</button><button id="ab" aria-pressed="false">Oír original</button><label class="file">Usar mi audio<input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a"></label><label class="num" id="bpmBox" hidden>BPM <input id="bpm" type="number" inputmode="numeric" min="60" max="200" value="120"></label></div>
+<p id="msg" aria-live="polite">Suena una voz sintética. Con tu audio se usan los primeros 20 segundos y nada sale de tu teléfono.</p>
+<p>Arrastra una perilla hacia arriba o abajo; con doble toque vuelve a su valor inicial. Si no suena en un iPhone, revisa que no esté en silencio.</p>
+</div></section>
+<script>
+{
+const WASM=/*WASM*/{};
+const $=i=>document.getElementById(i),names=Object.keys(WASM),plug={};
+let cur=null,ctx,dry=null,dryBuf,wetBuf,src,gain,playing=false,orig=false,t0=0,timer=0,trace=null,TR=512,shown=[0,0,0,0];
+
+async function load(n){ // instancia el mismo Core del VST3
+ const bytes=Uint8Array.from(atob(WASM[n]),c=>c.charCodeAt(0)),mod=await WebAssembly.compile(bytes),imp={};
+ for(const i of WebAssembly.Module.imports(mod))(imp[i.module]??={})[i.name]=()=>0;
+ const x=(await WebAssembly.instantiate(mod,imp)).exports;x._initialize?.();
+ const u=new Uint8Array(x.memory.buffer),a=x.describe();let e=a;while(u[e])e++;
+ const d=JSON.parse(new TextDecoder().decode(u.slice(a,e)));
+ return{...d,x,val:d.params.map(p=>p.def)}}
+const f32=(p,n)=>new Float32Array(cur.x.memory.buffer,p,n);
+
+const fmt=(p,v)=>[()=>Math.round(v)+' %',()=>(v>.5?'+':'')+Math.round(v),()=>(v>.05?'+':'')+v.toFixed(1)+' dB',()=>v>=1000?(v/1000).toFixed(1)+' kHz':Math.round(v)+' Hz',()=>v.toFixed(v<10?1:0)+' ms',()=>v.toFixed(1)+' s'][p.unit]();
+const isLog=p=>p.min>0&&p.max/p.min>8,to01=(p,v)=>isLog(p)?Math.log(v/p.min)/Math.log(p.max/p.min):(v-p.min)/(p.max-p.min),from01=(p,u)=>isLog(p)?p.min*(p.max/p.min)**u:p.min+(p.max-p.min)*u;
+const arc=(a,b)=>{const pt=u=>{const t=(-144+288*u)*Math.PI/180;return(50+44*Math.sin(t)).toFixed(2)+' '+(50-44*Math.cos(t)).toFixed(2)};return`M${pt(a)}A44 44 0 ${(b-a)*288>180?1:0} 1 ${pt(b)}`};
+
+function build(){
+ const r=document.documentElement.style;['--c','--n','--p'].forEach((k,i)=>r.setProperty(k,cur.theme[i]));
+ $('name').textContent=cur.name;$('bpmBox').hidden=!cur.tempo;shown=[0,0,0,0];
+ for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.n===cur.key);
+ $('preset').innerHTML='<option value="">Presets</option>'+cur.presets.map((p,i)=>`<option value="${i}">${p[0]}</option>`).join('');
+ const ks=cur.params.filter(p=>p.unit!==6);$('knobs').style.gridTemplateColumns=`repeat(${ks.length>6?4:ks.length>4?3:ks.length},minmax(0,1fr))`;
+ $('segs').innerHTML=cur.params.map((p,i)=>p.unit===6?`<div class="seg" role="radiogroup" aria-label="${p.name}">${p.choices.split('|').map((c,j)=>`<button role="radio" data-i="${i}" data-j="${j}">${c}</button>`).join('')}</div>`:'').join('');
+ $('knobs').innerHTML=cur.params.map((p,i)=>p.unit===6?'':`<div class="k" data-i="${i}" role="slider" tabindex="0" aria-label="${p.name}" aria-valuemin="${p.min}" aria-valuemax="${p.max}"><b>${p.name}</b><svg viewBox="0 0 100 100"><path d="${arc(0,1)}" fill="none" stroke="var(--n)" stroke-opacity=".25" stroke-width="6"/><path class="v" fill="none" stroke="var(--n)" stroke-width="6"/><circle cx="50" cy="50" r="33" fill="var(--n)"/><path class="p" d="M50 20v17" stroke="var(--p)" stroke-width="6"/></svg><span></span></div>`).join('');
+ $('tip').textContent='Toca una perilla para ver qué hace.';
+ for(const e of $('knobs').children)knob(e);show()}
+function knob(e){const i=+e.dataset.i,p=cur.params[i];let y=0,last=0,moved=0,u=0;
+ const set=v=>{cur.val[i]=v;$('preset').value='';change()};
+ e.onpointerdown=v=>{e.setPointerCapture(v.pointerId);y=v.clientY;moved=0;u=to01(p,cur.val[i]);$('tip').textContent=p.name+': '+p.help+'.'};
+ e.onpointermove=v=>{if(!e.hasPointerCapture(v.pointerId))return;const d=y-v.clientY;y=v.clientY;moved+=Math.abs(d);if(d){u=Math.min(1,Math.max(0,u+d/180));set(from01(p,u))}};
+ e.onpointerup=v=>{if(moved<5){if(v.timeStamp-last<350)set(p.def);last=v.timeStamp}};
+ e.onfocus=()=>{$('tip').textContent=p.name+': '+p.help+'.'};
+ e.onkeydown=v=>{const s={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1,PageUp:10,PageDown:-10}[v.key];if(s){v.preventDefault();set(from01(p,Math.min(1,Math.max(0,to01(p,cur.val[i])+s/100))))}}}
+function show(){
+ for(const e of $('knobs').children){const i=+e.dataset.i,p=cur.params[i],u=to01(p,cur.val[i]),z=p.min<0?to01(p,0):0,a=Math.min(u,z),b=Math.max(u,z);
+  e.querySelector('.v').setAttribute('d',b-a>.002?arc(a,b):'');e.querySelector('.p').setAttribute('transform',`rotate(${-144+288*u} 50 50)`);
+  const t=fmt(p,cur.val[i]);e.querySelector('span').textContent=t;e.setAttribute('aria-valuenow',cur.val[i].toFixed(1));e.setAttribute('aria-valuetext',t)}
+ for(const b of $('segs').querySelectorAll('button'))b.setAttribute('aria-checked',cur.val[b.dataset.i]===+b.dataset.j)}
+function change(){show();clearTimeout(timer);timer=setTimeout(render,110)}
+$('segs').onclick=e=>{const b=e.target.closest('button');if(b){cur.val[b.dataset.i]=+b.dataset.j;$('preset').value='';change()}};
+$('preset').onchange=e=>{const p=cur.presets[e.target.value];if(p){cur.val=p.slice(1);change()}};
+async function pick(n){try{const p=plug[n]??=await load(n);p.key=n;cur=p;build();render()}catch(e){$('msg').textContent='No pude cargar '+n.replace('-','.')+' en este navegador.'}}
+
+// Voz de prueba: fuente glotal, formantes y eses. Dura dos compases a 120.
+class Svf{constructor(f,q,sr){const g=Math.tan(Math.PI*f/sr);this.k=1/q;this.a=1/(1+g*(g+this.k));this.b=g*this.a;this.c=g*this.b;this.i=this.j=0}run(x){const v=x-this.j,p=this.a*this.i+this.b*v,q=this.j+this.b*this.i+this.c*v;this.i=2*p-this.i;this.j=2*q-this.j;return this.k*p}}
+function demo(sr){const N=[[0,329.6,.4,'a'],[.5,349.2,.32,'e'],[1,392,.42,'a'],[1.5,440,.62,'o'],[2.25,392,.34,'e'],[2.75,349.2,.3,'a'],[3.25,329.6,.45,'a']],V={a:[750,1250,2600],e:[480,1900,2550],o:[500,900,2500]},o=new Float32Array(4*sr|0);let ph=0,s=1;const rnd=()=>{s=s*16807%2147483647;return s/1073741823.5-1};
+ for(const[at,f,len,v]of N){const a=new Svf(6800,1,sr),b=new Svf(6800,1,sr),s0=at*sr|0,sn=.1*sr|0;for(let i=0;i<sn;i++)o[s0+i]+=b.run(a.run(rnd()))*.4*Math.sin(Math.PI*i/sn)**.6;
+  const F=V[v].map((h,i)=>new Svf(h,[7,9,11][i],sr)),v0=s0+(sn*.8|0),vn=len*sr|0;let lp=0;for(let i=0;i<vn;i++){const t=i/sr;ph=(ph+f*(1+.006*Math.sin(34*t)*Math.min(1,t*3))/sr)%1;lp+=.35*(1-2*ph+rnd()*.04-lp);let y=lp*.12;F.forEach((q,j)=>y+=q.run(lp)*[.5,.35,.2][j]);if(v0+i<o.length)o[v0+i]+=y*.6*Math.min(1,i/(.02*sr),(vn-i)/(.06*sr))}}
+ let e=0;for(const x of o)e+=x*x;const g=10**(-18/20)/Math.sqrt(e/o.length);return[o.map(x=>x*g)]}
+
+function render(){if(!dry||!cur)return;const x=cur.x,n=dry[0].length;x.resize(n);
+ f32(x.leftPtr(),n).set(dry[0]);f32(x.rightPtr(),n).set(dry[1]||dry[0]);f32(x.paramPtr(),cur.val.length).set(cur.val);
+ x.render(n,ctx.sampleRate,Math.min(200,Math.max(60,+$('bpm').value||120)));
+ wetBuf=ctx.createBuffer(2,n,ctx.sampleRate);wetBuf.copyToChannel(f32(x.leftPtr(),n),0);wetBuf.copyToChannel(f32(x.rightPtr(),n),1);
+ trace=f32(x.tracePtr(),((n/TR|0)+1)*4).slice();if(playing&&!orig)start(pos())}
+const pos=()=>dry?(ctx.currentTime-t0)%(dry[0].length/ctx.sampleRate):0;
+function halt(){if(src){const t=ctx.currentTime;gain.gain.setValueAtTime(1,t);gain.gain.linearRampToValueAtTime(0,t+.012);src.stop(t+.02);src=null}}
+function start(p){halt();src=ctx.createBufferSource();gain=ctx.createGain();src.buffer=orig?dryBuf:wetBuf;src.loop=true;src.connect(gain).connect(ctx.destination);const t=ctx.currentTime;gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(1,t+.012);src.start(t,p);t0=t-p}
+function setDry(d){dry=d;dryBuf=ctx.createBuffer(d.length,d[0].length,ctx.sampleRate);d.forEach((c,i)=>dryBuf.copyToChannel(c,i));render()}
+function boot(){if(!ctx)ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();if(!dry)setDry(demo(ctx.sampleRate))}
+$('play').onclick=()=>{try{boot();playing=!playing;playing?start(0):halt();$('play').textContent=playing?'Detener':'Reproducir'}catch(e){playing=false;$('msg').textContent='Este navegador no pudo iniciar el audio.'}};
+$('ab').onclick=()=>{orig=!orig;$('ab').setAttribute('aria-pressed',orig);$('ab').textContent=orig?'Oyendo original':'Oír original';if(playing)start(pos())};
+$('bpm').onchange=change;
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('msg').textContent='Cargando audio…';try{boot();const b=await ctx.decodeAudioData(await f.arrayBuffer()),n=Math.min(b.length,20*ctx.sampleRate|0);setDry([...Array(Math.min(2,b.numberOfChannels)).keys()].map(c=>b.getChannelData(c).slice(0,n)));if(playing)start(0);$('msg').textContent='Usando '+f.name+(b.length>n?' (primeros 20 segundos).':'.')}catch(x){$('msg').textContent='No pude leer ese archivo. Prueba con un WAV o MP3.'}e.target.value=''};
+
+const cv=$('cv'),g=cv.getContext('2d'),mixc=(a,b,t)=>{const h=(s,i)=>parseInt(s.slice(1+2*i,3+2*i),16);return`rgb(${[0,1,2].map(i=>Math.round(h(a,i)+(h(b,i)-h(a,i))*t))})`};
+function draw(){requestAnimationFrame(draw);if(!cur)return;
+ if(playing&&trace){const k=(pos()*ctx.sampleRate/TR|0)*4;for(let i=0;i<4;i++)shown[i]=orig?0:trace[k+i]||0}else if(cur.key==='mat-fet')shown=[-90,0,0,0];else shown=[0,0,0,0];
+ const d=Math.min(3,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==(W*d|0)||cv.height!==(H*d|0)){cv.width=W*d;cv.height=H*d}g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const x=cur.x;f32(x.paramPtr(),cur.val.length).set(cur.val);f32(x.meterPtr(),4).set(shown);const b=f32(x.barPtr(),192),top=34,h=H-68,st=W/64;
+ for(let i=0;i<64;i++){g.fillStyle=mixc(cur.theme[2],cur.theme[0],b[i*3+2]);g.fillRect(i*st,top+h*b[i*3],st*.58,h*(b[i*3+1]-b[i*3]))}
+ g.fillStyle=cur.theme[2];g.font='500 13px Archivo,Arial,sans-serif';g.textAlign='left';g.fillText(cur.caption,0,20);
+ let end=-9;const last=cur.ticks[cur.ticks.length-1],lw=last[0]===1?g.measureText(last[1]).width+8:0;
+ for(const[u,t]of cur.ticks){const w=g.measureText(t).width,l=Math.min(W-w,Math.max(0,u*W-w/2));if(l<end+8||(u<1&&l+w>W-lw))continue;g.fillText(t,l,H-12);end=l+w}}
+
+$('tabs').firstChild.innerHTML=names.map(n=>`<button data-n="${n}">${n.replace('-','.')}</button>`).join('');
+$('tabs').hidden=names.length<2;$('tabs').onclick=e=>{if(e.target.dataset.n)pick(e.target.dataset.n)};
+const boot2=async d=>{await pick(d&&WASM[d.key]?d.key:names[0]);if(d?.val?.length===cur?.val.length){cur.val=d.val;show()}draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>cur&&({key:cur.key,val:cur.val}));hot?.ready?hot.ready(boot2):boot2(hot?.data);
+}
+</script></body></html>

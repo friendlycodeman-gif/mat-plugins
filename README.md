@@ -2,40 +2,29 @@
 
 Plugins VST3 de mat.mp3 para voz urbana melódica.
 
-| Plugin | Qué hace | Estado |
+| Plugin | Qué hace | Rama |
 | - | - | - |
-| mat.zip | Doma las S y T sin apagar la voz | Primera versión |
-| mat.mp3 | Vocal strip | Pendiente |
-| mat.exe | Glitch cyberpunk | Pendiente |
-| mat.mp4 | Ad-libs y espacio | Pendiente |
+| mat.fet | Compresor FET con color, antes del EQ | `mat-fet` |
+| mat.vox | Nivelador en serie, curva sonrisa y drive | `mat-vox` |
+| mat.zip | Doma las S y T sin apagar la voz | `mat-zip` |
+| mat.mp3 | Vocal strip completo | `mat-mp3` |
+| mat.space | Envío con reverb, delay corto y chorus | `mat-space` |
+| mat.mp4 | Ad-libs: delay a tempo, reverb oscura, paneo | `mat-mp4` |
+| mat.exe | Glitch, voz robótica, bitcrusher y radio | `mat-exe` |
+| mat.chop | Volumen rítmico para vocal chops | `mat-chop` |
 
-## Instalar mat.zip en Windows
+## Instalar en Windows
 
-1. En la pestaña **Actions**, abre la última ejecución con check verde.
-2. En **Artifacts**, descarga `mat-zip-windows-x64` (necesitas tener la sesión iniciada en GitHub).
-3. Descomprime y copia `mat.zip.vst3` completo a `C:\Program Files\Common Files\VST3`.
+1. En la pestaña **Actions**, abre la última ejecución con check verde de la rama del plugin.
+2. En **Artifacts**, descarga el zip (necesitas la sesión iniciada en GitHub).
+3. Descomprime y copia las carpetas `.vst3` completas a `C:\Program Files\Common Files\VST3`, sin cambiarles el nombre.
 4. En FL Studio: **Options > Manage plugins > Find installed plugins**.
-
-`mat.zip.vst3` es una carpeta, no un archivo: cópiala entera, sin abrirla ni cambiarle el nombre.
-
-## Usar mat.zip
-
-Ponlo justo después de Fresh Air, en lugar del de-esser de Maximus. No agrega latencia.
-
-| Control | Qué hace | Inicio |
-| - | - | - |
-| Tame | Cuánto baja las S y T | 50 % |
-| Focus | Centro de la zona filosa, 3 a 9 kHz | 6.5 kHz |
-| Air Keep | Cuánto aire protege por encima del foco | 70 % |
-| Mix | Mezcla con la voz original | 100 % |
-| Listen | Deja oír solo lo que se está quitando | Apagado |
-
-Para ajustarlo, activa Listen y mueve Focus hasta oír sobre todo eses. Si se escucha la palabra completa, baja Tame. Apaga Listen al terminar.
 
 ## Código
 
-- `shared/`: procesamiento de audio reutilizable entre plugins.
-- `plugins/`: un directorio por plugin.
-- `.github/workflows/build.yml`: compila, prueba y valida en cada cambio.
+- `shared/Core.h` y `shared/Dsp.h`: base común y piezas de audio.
+- `shared/MatPlugin.cpp`: envoltorio JUCE, igual para todos.
+- `plugins/mat-x/`: el sonido de cada plugin (`XCore.h`), sus pruebas (`Checks.h`) y su maqueta.
+- `maqueta/build.sh`: genera la maqueta HTML con el mismo código de audio, compilado a WebAssembly.
 
 Usa [JUCE](https://juce.com), que se ofrece bajo AGPLv3 o licencia comercial. Revisa esos términos antes de vender o distribuir los plugins.
