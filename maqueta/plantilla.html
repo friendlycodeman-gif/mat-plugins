@@ -21,6 +21,7 @@ button,.file,select,.num{font:700 16px Archivo,Arial,sans-serif;min-height:46px;
 header .in{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:12px}
 h1{font-size:clamp(30px,8vw,40px);line-height:1.05;font-weight:800;margin:0;white-space:nowrap}select{max-width:190px;flex:0 1 190px}select option{background:var(--p)}
 .seg{display:flex;margin-bottom:12px}.seg button{flex:1;padding:0 4px;margin-left:-2px;font-size:15px}.seg button:first-child{margin:0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 12px}.two button{font-size:13px;padding:0 2px}.two b{font-size:14px}
 #scr{background:var(--n)}canvas{display:block;width:100%;height:clamp(190px,30vw,260px)}
 </style>
 <nav id="tabs" aria-label="Plugins"><div class="in"></div></nav>
@@ -51,15 +52,15 @@ h1{font-size:clamp(30px,8vw,40px);line-height:1.05;font-weight:800;margin:0;whit
 {
 const WASM=/*WASM*/{};
 const $=i=>document.getElementById(i),names=Object.keys(WASM),plug={};
-let cur=null,ctx,dry=null,dryBuf,wetBuf,src,gain,playing=false,orig=false,t0=0,timer=0,trace=null,TR=512,shown=[0,0,0,0];
+let cur=null,ctx,dry=null,dryBuf,wetBuf,src,gain,playing=false,orig=false,t0=0,timer=0,trace=null,TR=512,shown=[];const M=16;
 
 async function load(n){ // instancia el mismo Core del VST3
  const bytes=Uint8Array.from(atob(WASM[n]),c=>c.charCodeAt(0)),mod=await WebAssembly.compile(bytes),imp={};
  for(const i of WebAssembly.Module.imports(mod))(imp[i.module]??={})[i.name]=()=>0;
  const x=(await WebAssembly.instantiate(mod,imp)).exports;x._initialize?.();
  const u=new Uint8Array(x.memory.buffer),a=x.describe();let e=a;while(u[e])e++;
- const d=JSON.parse(new TextDecoder().decode(u.slice(a,e)));
- return{...d,x,val:d.params.map(p=>p.def)}}
+ const d=JSON.parse(new TextDecoder().decode(u.slice(a,e))),rest=[...new Float32Array(x.memory.buffer,x.meterPtr(),M)];
+ return{...d,x,rest,val:d.params.map(p=>p.def)}}
 const f32=(p,n)=>new Float32Array(cur.x.memory.buffer,p,n);
 
 const fmt=(p,v)=>[()=>Math.round(v)+' %',()=>(v>.5?'+':'')+Math.round(v),()=>(v>.05?'+':'')+v.toFixed(1)+' dB',()=>v>=1000?(v/1000).toFixed(1)+' kHz':Math.round(v)+' Hz',()=>v.toFixed(v<10?1:0)+' ms',()=>v.toFixed(1)+' s'][p.unit]();
@@ -68,11 +69,11 @@ const arc=(a,b)=>{const pt=u=>{const t=(-144+288*u)*Math.PI/180;return(50+44*Mat
 
 function build(){
  const r=document.documentElement.style;['--c','--n','--p'].forEach((k,i)=>r.setProperty(k,cur.theme[i]));
- $('name').textContent=cur.name;$('bpmBox').hidden=!cur.tempo;shown=[0,0,0,0];
+ $('name').textContent=cur.name;$('bpmBox').hidden=!cur.tempo;shown=cur.rest;
  for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.n===cur.key);
  $('preset').innerHTML='<option value="">Presets</option>'+cur.presets.map((p,i)=>`<option value="${i}">${p[0]}</option>`).join('');
- const ks=cur.params.filter(p=>p.unit!==6);$('knobs').style.gridTemplateColumns=`repeat(${ks.length>6?4:ks.length>4?3:ks.length},minmax(0,1fr))`;
- $('segs').innerHTML=cur.params.map((p,i)=>p.unit===6?`<div class="seg" role="radiogroup" aria-label="${p.name}">${p.choices.split('|').map((c,j)=>`<button role="radio" data-i="${i}" data-j="${j}">${c}</button>`).join('')}</div>`:'').join('');
+ const ks=cur.params.filter(p=>p.unit!==6);$('knobs').style.gridTemplateColumns=`repeat(${ks.length>8?3:ks.length>6?4:ks.length>4?3:ks.length},minmax(0,1fr))`;
+ const named=cur.params.length-ks.length>2;$('segs').innerHTML=cur.params.map((p,i)=>p.unit===6?`<div class="g">${named?`<b>${p.name}</b>`:''}<div class="seg" role="radiogroup" aria-label="${p.name}">${p.choices.split('|').map((c,j)=>`<button role="radio" data-i="${i}" data-j="${j}">${c}</button>`).join('')}</div></div>`:'').join('');$('segs').className='in'+(named?' two':'');
  $('knobs').innerHTML=cur.params.map((p,i)=>p.unit===6?'':`<div class="k" data-i="${i}" role="slider" tabindex="0" aria-label="${p.name}" aria-valuemin="${p.min}" aria-valuemax="${p.max}"><b>${p.name}</b><svg viewBox="0 0 100 100"><path d="${arc(0,1)}" fill="none" stroke="var(--n)" stroke-opacity=".25" stroke-width="6"/><path class="v" fill="none" stroke="var(--n)" stroke-width="6"/><circle cx="50" cy="50" r="33" fill="var(--n)"/><path class="p" d="M50 20v17" stroke="var(--p)" stroke-width="6"/></svg><span></span></div>`).join('');
  $('tip').textContent='Toca una perilla para ver qué hace.';
  for(const e of $('knobs').children)knob(e);show()}
@@ -104,7 +105,7 @@ function render(){if(!dry||!cur)return;const x=cur.x,n=dry[0].length;x.resize(n)
  f32(x.leftPtr(),n).set(dry[0]);f32(x.rightPtr(),n).set(dry[1]||dry[0]);f32(x.paramPtr(),cur.val.length).set(cur.val);
  x.render(n,ctx.sampleRate,Math.min(200,Math.max(60,+$('bpm').value||120)));
  wetBuf=ctx.createBuffer(2,n,ctx.sampleRate);wetBuf.copyToChannel(f32(x.leftPtr(),n),0);wetBuf.copyToChannel(f32(x.rightPtr(),n),1);
- trace=f32(x.tracePtr(),((n/TR|0)+1)*4).slice();if(playing&&!orig)start(pos())}
+ trace=f32(x.tracePtr(),((n/TR|0)+1)*M).slice();if(playing&&!orig)start(pos())}
 const pos=()=>dry?(ctx.currentTime-t0)%(dry[0].length/ctx.sampleRate):0;
 function halt(){if(src){const t=ctx.currentTime;gain.gain.setValueAtTime(1,t);gain.gain.linearRampToValueAtTime(0,t+.012);src.stop(t+.02);src=null}}
 function start(p){halt();src=ctx.createBufferSource();gain=ctx.createGain();src.buffer=orig?dryBuf:wetBuf;src.loop=true;src.connect(gain).connect(ctx.destination);const t=ctx.currentTime;gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(1,t+.012);src.start(t,p);t0=t-p}
@@ -117,9 +118,9 @@ $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('msg').tex
 
 const cv=$('cv'),g=cv.getContext('2d'),mixc=(a,b,t)=>{const h=(s,i)=>parseInt(s.slice(1+2*i,3+2*i),16);return`rgb(${[0,1,2].map(i=>Math.round(h(a,i)+(h(b,i)-h(a,i))*t))})`};
 function draw(){requestAnimationFrame(draw);if(!cur)return;
- if(playing&&trace){const k=(pos()*ctx.sampleRate/TR|0)*4;for(let i=0;i<4;i++)shown[i]=orig?0:trace[k+i]||0}else if(cur.key==='mat-fet')shown=[-90,0,0,0];else shown=[0,0,0,0];
+ if(playing&&trace){const k=(pos()*ctx.sampleRate/TR|0)*M;shown=orig?cur.rest:trace.slice(k,k+M)}else shown=cur.rest;
  const d=Math.min(3,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==(W*d|0)||cv.height!==(H*d|0)){cv.width=W*d;cv.height=H*d}g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
- const x=cur.x;f32(x.paramPtr(),cur.val.length).set(cur.val);f32(x.meterPtr(),4).set(shown);const b=f32(x.barPtr(),192),top=34,h=H-68,st=W/64;
+ const x=cur.x;f32(x.paramPtr(),cur.val.length).set(cur.val);f32(x.meterPtr(),M).set(shown);const b=f32(x.barPtr(),192),top=34,h=H-68,st=W/64;
  for(let i=0;i<64;i++){g.fillStyle=mixc(cur.theme[2],cur.theme[0],b[i*3+2]);g.fillRect(i*st,top+h*b[i*3],st*.58,h*(b[i*3+1]-b[i*3]))}
  g.fillStyle=cur.theme[2];g.font='500 13px Archivo,Arial,sans-serif';g.textAlign='left';g.fillText(cur.caption,0,20);
  let end=-9;const last=cur.ticks[cur.ticks.length-1],lw=last[0]===1?g.measureText(last[1]).width+8:0;

@@ -199,15 +199,20 @@ struct Look final : juce::LookAndFeel_V4
 class Segments final : public juce::Component, private juce::Timer
 {
 public:
-    explicit Segments (juce::AudioParameterChoice& p) : param (p) { setTitle (p.getName (64)); startTimerHz (15); }
+    Segments (juce::AudioParameterChoice& p, bool named) : param (p), label (named) { setTitle (p.getName (64)); startTimerHz (15); }
     void paint (juce::Graphics& g) override
     {
         const int n = param.choices.size();
-        const float w = (float) getWidth() / (float) n, h = (float) getHeight();
-        g.setFont (font (h * 0.48f));
+        const float w = (float) getWidth() / (float) n, top = label ? (float) getHeight() / 3 : 0, h = (float) getHeight() - top;
+        g.setFont (font (h * 0.46f));
+        if (label)
+        {
+            g.setColour (night);
+            g.drawText (param.getName (64), juce::Rectangle<float> (0, 0, (float) getWidth(), top), juce::Justification::centredLeft);
+        }
         for (int i = 0; i < n; ++i)
         {
-            const juce::Rectangle<float> r (w * (float) i, 0, w, h);
+            const juce::Rectangle<float> r (w * (float) i, top, w, h);
             const bool on = i == param.getIndex();
             g.setColour (night);
             if (on) g.fillRect (r);
@@ -215,7 +220,7 @@ public:
             g.drawText (param.choices[i], r, juce::Justification::centred);
         }
         g.setColour (night);
-        g.drawRect (getLocalBounds(), 2);
+        g.drawRect (juce::Rectangle<float> (0, top, (float) getWidth(), h), 2.0f);
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -229,6 +234,7 @@ private:
     void timerCallback() override { if (shown != param.getIndex()) { shown = param.getIndex(); repaint(); } }
     juce::AudioParameterChoice& param;
     int shown = -1;
+    bool label;
 };
 
 class Display final : public juce::Component, private juce::Timer
@@ -280,12 +286,14 @@ public:
     {
         setLookAndFeel (&look);
         addAndMakeVisible (display);
+        int numChoices = 0;
+        for (const auto& info : Core::params) numChoices += info.unit == mat::Unit::choice;
         for (const auto& info : Core::params)
         {
             auto* param = p.state.getParameter (info.id);
             if (info.unit == mat::Unit::choice)
             {
-                addAndMakeVisible (segments.add (new Segments (*dynamic_cast<juce::AudioParameterChoice*> (param))));
+                addAndMakeVisible (segments.add (new Segments (*dynamic_cast<juce::AudioParameterChoice*> (param), numChoices > 2)));
                 continue;
             }
             auto* k = knobs.add (new Knob);
@@ -315,9 +323,10 @@ public:
         };
         addAndMakeVisible (presets);
 
-        columns = knobs.size() > 6 ? 4 : knobs.size();
+        columns = knobs.size() > 8 ? 5 : knobs.size() > 6 ? 4 : knobs.size();
+        segmentRow = segments.size() > 2 ? 62.0f : 46.0f; // con tres o mas, cada grupo lleva su nombre
         rows = (knobs.size() + columns - 1) / columns;
-        height = 64 + (segments.isEmpty() ? 0 : 46) + 180 + rows * 134 + 10;
+        height = 64 + (int) segmentRow * ((segments.size() + 2) / 3) + 180 + rows * 134 + 10;
         setResizable (true, true);
         setResizeLimits (width * 3 / 4, height * 3 / 4, width * 2, height * 2);
         getConstrainer()->setFixedAspectRatio ((double) width / height);
@@ -342,9 +351,11 @@ public:
         presets.setBounds (r (416, 16, 200, 34));
         if (! segments.isEmpty())
         {
-            const float gap = 16, w = (592 - gap * (float) (segments.size() - 1)) / (float) segments.size();
-            for (int i = 0; i < segments.size(); ++i) segments[i]->setBounds (r (24 + (float) i * (w + gap), y, w, 32));
-            y += 46;
+            const int perRow = juce::jmin (3, segments.size());
+            const float gap = 16, w = (592 - gap * (float) (perRow - 1)) / (float) perRow;
+            for (int i = 0; i < segments.size(); ++i)
+                segments[i]->setBounds (r (24 + (float) (i % perRow) * (w + gap), y + segmentRow * (float) (i / perRow), w, segmentRow - 14));
+            y += segmentRow * (float) ((segments.size() + 2) / 3);
         }
         display.setBounds (r (0, y, width, 180));
         y += 190;
@@ -368,6 +379,7 @@ private:
     juce::OwnedArray<Segments> segments;
     juce::ComboBox presets;
     int columns = 4, rows = 1, height = 400;
+    float segmentRow = 46;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };
 

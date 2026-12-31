@@ -5,10 +5,17 @@ Plugins VST3 de mat.mp3 para voz urbana melódica.
 | Plugin | Qué hace | Rama |
 | - | - | - |
 | mat.fet | Compresor FET con color, antes del EQ | `mat-fet` |
+| mat.eq | Ecualizador de cinco pasos con curva de voz brillante | `mat-eq` |
+| mat.one | Compresor de una perilla con puerta de ruido | `mat-one` |
+| mat.res | Doma resonancias que aparecen y desaparecen | `mat-res` |
+| mat.six | Seis efectos de voz en un panel | `mat-six` |
+| mat.rack | Cadena de voz completa con macros | `mat-rack` |
 | mat.vox | Nivelador en serie, curva sonrisa y drive | `mat-vox` |
 | mat.zip | Doma las S y T sin apagar la voz | `mat-zip` |
-| mat.mp3 | Vocal strip completo | `mat-mp3` |
+| mat.mp3 | Vocal strip para AT2020 | `mat-mp3` |
 | mat.space | Envío con reverb, delay corto y chorus | `mat-space` |
+| mat.echo | Delay a tempo con carácter análogo | `mat-echo` |
+| mat.dup | Doblaje automático estilo cinta | `mat-dup` |
 | mat.mp4 | Ad-libs: delay a tempo, reverb oscura, paneo | `mat-mp4` |
 | mat.exe | Glitch, voz robótica, bitcrusher y radio | `mat-exe` |
 | mat.chop | Volumen rítmico para vocal chops | `mat-chop` |
