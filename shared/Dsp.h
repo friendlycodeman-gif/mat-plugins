@@ -21,6 +21,17 @@ struct OnePole
     double lowShelf (double x, double gain)  { const double l = low (x); return x + (gain - 1.0) * l; }
 };
 
+// Un polo exacto tambien en agudos (transformada bilineal), para estantes de brillo.
+struct Pole
+{
+    double g = 0, z = 0;
+    void set (double f, double sr) { const double t = std::tan (pi * std::min (f, sr * 0.45) / sr); g = t / (1 + t); }
+    double low (double x)  { const double v = (x - z) * g, y = v + z; z = y + v; return y; }
+    double high (double x) { return x - low (x); }
+    double highShelf (double x, double gain) { const double l = low (x); return l + gain * (x - l); }
+    double lowShelf (double x, double gain)  { const double l = low (x); return x + (gain - 1.0) * l; }
+};
+
 struct Bell
 {
     Svf f;
@@ -197,8 +208,8 @@ struct Leveler
 {
     Comp comp; double makeup = 1;
     void prepare (double sr) { comp.prepare (sr); }
-    static void tune (Comp& c, double a) { c.set (-4 - 30 * a, 1 + 6 * std::min (1.0, a * 1.6), 10, 0.0015, 0.075); }
-    void set (double a) { tune (comp, a); makeup = fromDb (0.85 * comp.curve (-10)); }
+    static void tune (Comp& c, double a) { c.set (-8 - 34 * a, 1 + 6 * std::min (1.0, a * 1.6), 10, 0.0015, 0.075); }
+    void set (double a) { tune (comp, a); makeup = fromDb (0.75 * comp.curve (-12)); }
     double run (double level) { return comp.run (level) * makeup; }
 };
 } // namespace mat
