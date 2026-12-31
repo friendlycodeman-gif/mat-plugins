@@ -21,6 +21,17 @@ struct OnePole
     double lowShelf (double x, double gain)  { const double l = low (x); return x + (gain - 1.0) * l; }
 };
 
+// Un polo exacto tambien en agudos (transformada bilineal), para estantes de brillo.
+struct Pole
+{
+    double g = 0, z = 0;
+    void set (double f, double sr) { const double t = std::tan (pi * std::min (f, sr * 0.45) / sr); g = t / (1 + t); }
+    double low (double x)  { const double v = (x - z) * g, y = v + z; z = y + v; return y; }
+    double high (double x) { return x - low (x); }
+    double highShelf (double x, double gain) { const double l = low (x); return l + gain * (x - l); }
+    double lowShelf (double x, double gain)  { const double l = low (x); return x + (gain - 1.0) * l; }
+};
+
 struct Bell
 {
     Svf f;
@@ -174,5 +185,31 @@ public:
 private:
     double sr = 48000, size = 0, len[8] {}, fb[8] {}, diffusion = 0.6, mod = 0;
     Delay line[8], ap[2][4]; OnePole damp[8]; Lfo lfo[8];
+};
+
+// Cambia el tono unos centesimos con dos lecturas que se cruzan.
+struct MicroShift
+{
+    Delay d; double ph = 0;
+    void prepare (double sr) { d.prepare (0.08, sr); ph = 0; }
+    double run (double x, double cents, double sr)
+    {
+        d.push (x);
+        const double window = 0.045 * sr;
+        ph += (1 - std::pow (2.0, cents / 1200)) / window;
+        ph -= std::floor (ph);
+        const double other = ph < 0.5 ? ph + 0.5 : ph - 0.5, s = std::sin (pi * ph), g = s * s;
+        return g * d.read (2 + ph * window) + (1 - g) * d.read (2 + other * window);
+    }
+};
+
+// Compresor de una perilla: al subirla baja el umbral, sube el ratio y compensa el volumen.
+struct Leveler
+{
+    Comp comp; double makeup = 1;
+    void prepare (double sr) { comp.prepare (sr); }
+    static void tune (Comp& c, double a) { c.set (-8 - 34 * a, 1 + 6 * std::min (1.0, a * 1.6), 10, 0.0015, 0.075); }
+    void set (double a) { tune (comp, a); makeup = fromDb (0.75 * comp.curve (-12)); }
+    double run (double level) { return comp.run (level) * makeup; }
 };
 } // namespace mat

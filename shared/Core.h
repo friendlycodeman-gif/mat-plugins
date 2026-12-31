@@ -14,13 +14,13 @@ namespace mat
 enum class Unit { percent, bipolar, db, hz, ms, sec, choice };
 
 struct Param  { const char* id; const char* name; Unit unit; float min, max, def; const char* help; const char* choices = ""; };
-struct Preset { const char* name; float values[12]; };
+struct Preset { const char* name; float values[16]; };
 struct Tick   { float pos; const char* text; };
 struct Theme  { uint32_t chassis, night, pale; };
 struct Bar    { float lo, hi, weight; };              // 0 = arriba, 1 = abajo
 struct Transport { double bpm = 120, ppq = 0; };
 
-constexpr int numBars = 64, numMeters = 4, chunk = 32;
+constexpr int numBars = 64, numMeters = 16, chunk = 32;
 
 template <typename T, size_t N> constexpr int count (const T (&)[N]) { return (int) N; }
 

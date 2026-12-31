@@ -40,6 +40,8 @@ void render (int n, double sr, double bpm)
 
 const char* describe()
 {
+    static Core core;
+    std::copy (core.meters, core.meters + mat::numMeters, meters);
     auto num = [] (float v) { char b[32]; std::snprintf (b, sizeof b, "%g", (double) v); return std::string (b); };
     auto str = [] (const char* s) { return "\"" + std::string (s) + "\""; };
     json = "{\"name\":" + str (MAT_NAME) + ",\"caption\":" + str (Core::caption) + ",\"tempo\":" + (Core::usesTempo ? "true" : "false") + ",\"theme\":[";
