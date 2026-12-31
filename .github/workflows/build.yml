@@ -41,13 +41,15 @@ jobs:
           ls salida
 
       - name: Validar con pluginval
+        shell: pwsh
         run: |
-          curl -sSfL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
-          unzip -q pluginval.zip -d pluginval
-          for plugin in salida/*.vst3; do
-            echo "== $plugin"
-            ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --validate "$(cygpath -w "$PWD/$plugin")"
-          done
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          foreach ($plugin in Get-ChildItem salida -Filter *.vst3) {
+            Write-Host "== $($plugin.Name)"
+            $p = Start-Process pluginval/pluginval.exe -ArgumentList "--strictness-level 5 --validate-in-process --validate `"$($plugin.FullName)`"" -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
 
       - name: Guardar para descargar
         uses: actions/upload-artifact@v4
