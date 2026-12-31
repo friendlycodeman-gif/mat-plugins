@@ -16,7 +16,7 @@ static juce::String valueText (mat::Unit u, float v)
         case mat::Unit::percent: return juce::String (juce::roundToInt (v)) + " %";
         case mat::Unit::bipolar: return (v > 0.5f ? "+" : "") + juce::String (juce::roundToInt (v));
         case mat::Unit::db:      return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB";
-        case mat::Unit::hz:      return v >= 1000 ? juce::String (v / 1000, 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
+        case mat::Unit::hz:      return v >= 1000 ? juce::String (v / 1000, 1) + " kHz" : juce::String (v, v < 20 ? 1 : 0) + " Hz";
         case mat::Unit::ms:      return juce::String (v, v < 10 ? 1 : 0) + " ms";
         case mat::Unit::sec:     return juce::String (v, 1) + " s";
         case mat::Unit::choice:  break;
@@ -171,7 +171,7 @@ struct Look final : juce::LookAndFeel_V4
         const float r = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 2, line = r * 0.11f, body = r * 0.7f;
         const auto c = area.getCentre();
         const float angle = start + pos * (end - start);
-        const float from = s.getMinimum() < 0 ? start + (float) s.valueToProportionOfLength (0) * (end - start) : start;
+        const float from = s.getMinimum() < 0 && s.getMaximum() > 0 ? start + (float) s.valueToProportionOfLength (0) * (end - start) : start;
 
         juce::Path track, value, pointer;
         track.addCentredArc (c.x, c.y, r - line, r - line, 0, start, end, true);
